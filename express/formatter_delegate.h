@@ -5,6 +5,8 @@
 
 #include <cassert>
 #include <charconv>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -23,7 +25,26 @@ class EXPRESS_EXPORT FormatterDelegate {
       return;
     }
 #endif
-    str.append(std::to_string(value));
+    // Apple's libc++ implements floating-point std::to_chars but does not
+    // define __cpp_lib_to_chars (checked with Apple clang on macOS 26,
+    // 2026-11-23), so this branch is the one macOS builds take. It used to be
+    // std::to_string, which prints six fixed decimals («70.000000», shown to
+    // operators as the interlock of a blocked control command, backlog 1118)
+    // and follows the C library's locale. Instead: the shortest precision
+    // that reads back to the same value, always with a '.' decimal point.
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    for (int precision = 15; precision <= 17; ++precision) {
+      stream.str({});
+      stream.precision(precision);
+      stream << value;
+      std::istringstream check{stream.str()};
+      check.imbue(std::locale::classic());
+      double parsed = 0;
+      if (check >> parsed && parsed == value)
+        break;
+    }
+    str.append(stream.str());
   }
 
   virtual void AppendString(std::string& str, std::string_view s) const {
